@@ -1,0 +1,6 @@
+{
+  "name": "Vellum & Verse",
+  "description": "Design refined wedding, apology, invitation, and occasion cards with AI-powered personalization by Panth Shah.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
