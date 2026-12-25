@@ -72,7 +72,7 @@ export function LandingPage({
           {/* Left Copy Column */}
           <div className="flex flex-col justify-center lg:col-span-5">
             <p className="mb-4 text-xs font-medium tracking-[0.16em] text-[#8A283A] uppercase dark:text-[#DFB66A]">
-              108 Eye-Catching Styles · AI-Personalized
+              108 Card Styles · 58 World Backgrounds · 32 Video Invites
             </p>
             <h1
               className="font-display text-[clamp(2.6rem,4.5vw,4.2rem)] font-medium leading-[1.05] tracking-[-0.02em] text-[#171514] dark:text-[#F5F1EC]"
@@ -81,9 +81,10 @@ export function LandingPage({
               Timeless cards for every moment that matters
             </h1>
             <p className="mt-6 max-w-[46ch] text-base leading-relaxed text-[#5A534E] dark:text-[#B5AEA6]">
-              Explore 108 foil-accented wedding, apology, invitation, birthday, festival, and
-              thank-you card styles—paired with Indian &amp; international wedding ritual guides
-              and an AI Design Chatbot that crafts your idea live.
+              Discover destination wedding cards with bride &amp; groom portraits, Taj Mahal,
+              Santorini, Paris, Banff, Kyoto cherry blossoms, Maldives, Sahara starlight, and
+              waterfalls—paired with 32 animated video invitations, 22 regional rituals, and an
+              AI Design Chatbot.
             </p>
 
             <div className="mt-9 flex flex-wrap items-center gap-3.5">
@@ -100,7 +101,7 @@ export function LandingPage({
                 onClick={() => onNavigatePage('videos')}
                 className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-md border border-[#8A283A] bg-transparent px-5 py-3 text-sm font-medium text-[#8A283A] transition-colors hover:bg-[#8A283A] hover:text-white dark:border-[#DFB66A] dark:text-[#DFB66A] dark:hover:bg-[#DFB66A] dark:hover:text-[#12100F]"
               >
-                Video Invitations
+                32 Video Invitations
               </button>
               <button
                 type="button"

@@ -144,6 +144,9 @@ export interface ChatMessage {
   text: string;
   suggestedRituals?: string[];
   recommendedCard?: CardData;
+  customBackgroundLabel?: string;
+  suggestPhotoUpload?: boolean;
+  retryPrompt?: string;
   error?: boolean;
 }
 

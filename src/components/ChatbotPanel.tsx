@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { ArrowRight, Download, Loader2, Send, Sparkles } from 'lucide-react';
+import { useRef, useState, type ChangeEvent } from 'react';
+import { ArrowRight, Download, ImagePlus, Loader2, RefreshCw, Send, Sparkles } from 'lucide-react';
 import { getBackgroundById } from '../data/catalog';
 import type { CardData, ChatMessage } from '../types/card';
 import { exportCardToPng } from '../utils/exportCard';
@@ -12,13 +12,57 @@ interface ChatbotPanelProps {
 }
 
 const STARTER_IDEAS = [
-  'Destination wedding by a waterfall mandap with gold foil',
-  'Northern Lights Aurora winter wedding invitation with glass card',
-  'Snowy Swiss Alps vow renewal invitation in an arch window',
-  'Sincere sorry card under serene forest waterfall mist',
-  'Udaipur Lake Palace sunset wedding reception invite',
-  'Sunset beach canopy engagement invitation with rose foil',
+  'Luxury wedding card with Burj Khalifa Dubai skyline at night',
+  'Dreamy anniversary card with a glowing full moon and galaxies',
+  'Egyptian Pyramids sunset destination wedding invitation',
+  'Niagara Falls twilight mist romantic invitation card',
+  'Royal Indian bride and groom card at the Taj Mahal sunrise',
+  'Santorini cliffside bride and groom wedding invite with blue sea',
 ];
+
+async function fetchJsonWithTimeout(
+  url: string,
+  payload: unknown,
+  timeoutMs: number
+): Promise<{ ok: boolean; status: number; data: Record<string, unknown> | null; rawError?: string }> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    let parsed: Record<string, unknown> | null = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        parsed = null;
+      }
+    }
+    return { ok: res.ok, status: res.status, data: parsed };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return {
+        ok: false,
+        status: 504,
+        data: null,
+        rawError: 'The request took too long to respond. Please tap retry.',
+      };
+    }
+    return {
+      ok: false,
+      status: 0,
+      data: null,
+      rawError: err instanceof Error ? err.message : 'Unable to connect to the server.',
+    };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 export function ChatbotPanel({
   onOpenCardInStudio,
@@ -29,13 +73,50 @@ export function ChatbotPanel({
     {
       id: 'welcome',
       role: 'assistant',
-      text: 'Welcome to Vellum & Verse. Describe the occasion, mood, colors, or wedding region you have in mind—and I will design a custom card preview right here, complete with wording and matching cultural ritual suggestions.',
+      text: 'Welcome to Vellum & Verse. Describe any occasion, color palette, wedding ritual region, or destination—including Burj Khalifa, Full Moon & Galaxies, Pyramids of Giza, Niagara Falls, Taj Mahal, or Santorini—and I will design a card live right here. You can also upload any photo of your own onto the card.',
     },
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  const handlePhotoUpload = (msgId: string, e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      onNotify('Please choose an image file (JPG, PNG, or WebP).', 'error');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      onNotify('Please pick a photo smaller than 10 MB.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId && m.recommendedCard
+            ? {
+                ...m,
+                suggestPhotoUpload: false,
+                customBackgroundLabel: 'Custom Photo',
+                recommendedCard: {
+                  ...m.recommendedCard,
+                  customImageUrl: dataUrl,
+                  scrimOpacity: Math.max(m.recommendedCard.scrimOpacity, 0.28),
+                },
+              }
+            : m
+        )
+      );
+      onNotify('Custom photo applied to your card.', 'success');
+    };
+    reader.readAsDataURL(file);
+  };
 
   const sendMessage = async (textToSend?: string) => {
     const content = (textToSend ?? input).trim();
@@ -54,57 +135,76 @@ export function ChatbotPanel({
     window.setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
 
     try {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const result = await fetchJsonWithTimeout(
+        '/api/chat',
+        {
           message: content,
-          history: nextHistory.slice(-6).map((m) => ({ role: m.role, text: m.text })),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'Unable to generate design right now.');
+          history: nextHistory
+            .filter((m) => !m.error)
+            .slice(-6)
+            .map((m) => ({ role: m.role, text: m.text })),
+        },
+        35_000
+      );
+
+      if (!result.ok || !result.data) {
+        const errMsg =
+          (typeof result.data?.error === 'string' && result.data.error) ||
+          result.rawError ||
+          'Unable to generate design right now. Please tap retry.';
+        throw new Error(errMsg);
       }
 
-      const d = data?.design;
-      const bg = getBackgroundById(d?.backgroundId || 'ivory-parchment');
+      const data = result.data;
+      const d = (data.design ?? {}) as Record<string, unknown>;
+      const bg = getBackgroundById(typeof d.backgroundId === 'string' ? d.backgroundId : 'burj-khalifa-night');
       const card: CardData = {
         id: `ai-${Date.now()}`,
-        title: d?.title || 'AI Custom Design',
-        occasion: d?.occasion || 'Wedding',
-        layoutVariant: d?.layoutVariant || (bg.isScenery ? 'sky-top' : 'classic'),
+        title: (typeof d.title === 'string' && d.title) || 'AI Custom Design',
+        occasion: ((typeof d.occasion === 'string' && d.occasion) || 'Wedding') as CardData['occasion'],
+        layoutVariant: ((typeof d.layoutVariant === 'string' && d.layoutVariant) ||
+          (bg.isScenery ? 'sky-top' : 'bottom-poster')) as CardData['layoutVariant'],
         backgroundId: bg.id,
         scrimOpacity: bg.defaultScrim,
-        inkColor: d?.inkColor || bg.defaultInk,
-        accentColor: d?.accentColor || bg.defaultAccent,
-        foilEffect: d?.foilEffect || 'none',
-        frame: d?.frame || 'double',
-        fontStyle: d?.fontStyle || 'editorial',
+        inkColor: (typeof d.inkColor === 'string' && d.inkColor) || bg.defaultInk,
+        accentColor: (typeof d.accentColor === 'string' && d.accentColor) || bg.defaultAccent,
+        foilEffect: ((typeof d.foilEffect === 'string' && d.foilEffect) || 'gold') as CardData['foilEffect'],
+        frame: ((typeof d.frame === 'string' && d.frame) || 'double') as CardData['frame'],
+        fontStyle: ((typeof d.fontStyle === 'string' && d.fontStyle) || 'editorial') as CardData['fontStyle'],
         aspectRatio: 'portrait',
         align: 'center',
-        eyebrow: d?.eyebrow || '',
-        headline: d?.headline || 'Special Celebration',
-        recipient: d?.recipient || '',
-        message: d?.message || '',
-        signOff: d?.signOff || 'With love,',
-        sender: d?.sender || '',
-        dateText: d?.dateText || '',
-        timeText: d?.timeText || '',
-        venueText: d?.venueText || '',
-        rsvpText: d?.rsvpText || '',
-        showSeal: Boolean(d?.sealText),
-        sealText: d?.sealText || '',
+        eyebrow: typeof d.eyebrow === 'string' ? d.eyebrow : '',
+        headline: (typeof d.headline === 'string' && d.headline) || 'Special Celebration',
+        recipient: typeof d.recipient === 'string' ? d.recipient : '',
+        message: typeof d.message === 'string' ? d.message : '',
+        signOff: (typeof d.signOff === 'string' && d.signOff) || 'With love,',
+        sender: typeof d.sender === 'string' ? d.sender : '',
+        dateText: typeof d.dateText === 'string' ? d.dateText : '',
+        timeText: typeof d.timeText === 'string' ? d.timeText : '',
+        venueText: typeof d.venueText === 'string' ? d.venueText : '',
+        rsvpText: typeof d.rsvpText === 'string' ? d.rsvpText : '',
+        showSeal: Boolean(typeof d.sealText === 'string' && d.sealText.trim()),
+        sealText: typeof d.sealText === 'string' ? d.sealText : '',
         textScale: 0.96,
       };
+
+      const customLabel =
+        typeof data.customBackgroundLabel === 'string' ? data.customBackgroundLabel.trim() : '';
 
       const replyMsg: ChatMessage = {
         id: `a-${Date.now()}`,
         role: 'assistant',
-        text: data?.reply || 'Here is a bespoke design crafted for your idea.',
-        suggestedRituals: Array.isArray(data?.suggestedRituals) ? data.suggestedRituals : undefined,
+        text:
+          (typeof data.reply === 'string' && data.reply) ||
+          'Here is a bespoke design crafted for your idea.',
+        suggestedRituals: Array.isArray(data.suggestedRituals)
+          ? data.suggestedRituals.filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+          : undefined,
         recommendedCard: card,
+        customBackgroundLabel: customLabel || undefined,
+        suggestPhotoUpload: Boolean(data.suggestPhotoUpload),
       };
+
       setMessages((prev) => [...prev, replyMsg]);
     } catch (err) {
       setMessages((prev) => [
@@ -113,6 +213,7 @@ export function ChatbotPanel({
           id: `e-${Date.now()}`,
           role: 'assistant',
           text: err instanceof Error ? err.message : 'Unable to reach AI Design Concierge.',
+          retryPrompt: content,
           error: true,
         },
       ]);
@@ -151,8 +252,9 @@ export function ChatbotPanel({
             AI Design Chatbot
           </h1>
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#5C554F] dark:text-[#ABA49C]">
-            Tell us your story, colors, celebration region, or feeling—and get a complete live
-            card design ready to download or fine-tune in the studio.
+            Describe any occasion, mood, wedding ritual region, or destination—including Burj
+            Khalifa, Full Moon, Pyramids, Niagara Falls, and more—and swap in any photo of your own
+            anytime.
           </p>
         </div>
       )}
@@ -186,13 +288,38 @@ export function ChatbotPanel({
                   {msg.suggestedRituals.join(' · ')}
                 </p>
               )}
+              {msg.error && msg.retryPrompt && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => sendMessage(msg.retryPrompt)}
+                  className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#C9868E] bg-white/80 px-3 py-1.5 text-xs font-medium text-[#7E1F2A] hover:bg-white dark:border-[#6A3138] dark:bg-[#1E1012] dark:text-[#F0B7BE]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Retry design
+                </button>
+              )}
             </div>
 
             {msg.recommendedCard && (
               <div className="mt-3 w-full max-w-[340px] rounded-lg border border-[#E2DBD2] bg-[#FAF8F5] p-3.5 shadow-sm dark:border-[#2C2825] dark:bg-[#171514]">
-                <div className="group overflow-hidden rounded-sm border border-[#DDD6CD] dark:border-[#2E2A27]">
+                <div className="group relative overflow-hidden rounded-sm border border-[#DDD6CD] dark:border-[#2E2A27]">
                   <CardPreview card={msg.recommendedCard} compact />
+                  {msg.recommendedCard.customImageUrl && (
+                    <div className="absolute left-2 top-2 z-20 inline-flex items-center gap-1 rounded-sm bg-black/65 px-2 py-1 text-[10px] font-medium tracking-wide text-[#F2D99B] backdrop-blur-sm">
+                      <ImagePlus className="h-3 w-3" />
+                      <span>{msg.customBackgroundLabel || 'Custom Photo'}</span>
+                    </div>
+                  )}
                 </div>
+
+                {msg.suggestPhotoUpload && !msg.recommendedCard.customImageUrl && (
+                  <p className="mt-2.5 text-[11px] leading-snug text-[#6B645D] dark:text-[#9D968E]">
+                    Matched our closest scenic backdrop. Want a specific personal spot? Tap the
+                    photo icon below to use your own image.
+                  </p>
+                )}
+
                 <div className="mt-3">
                   <p className="font-display text-lg font-medium text-[#171514] dark:text-[#F3EFEA]">
                     {msg.recommendedCard.title}
@@ -212,6 +339,19 @@ export function ChatbotPanel({
                     Open in Studio
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
+                  <label
+                    title="Upload any photo as this card's background"
+                    aria-label="Upload custom background photo"
+                    className="inline-flex cursor-pointer items-center justify-center rounded-md border border-[#DCD5CC] bg-white px-2.5 py-2 text-xs font-medium text-[#8A283A] hover:border-[#8A283A] dark:border-[#322D2A] dark:bg-[#1E1B19] dark:text-[#E592A2]"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handlePhotoUpload(msg.id, e)}
+                    />
+                  </label>
                   <button
                     type="button"
                     disabled={downloadingId === msg.id}
@@ -270,7 +410,7 @@ export function ChatbotPanel({
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Describe your occasion, colors, mood, or wedding state/country..."
+          placeholder="Ask for any design or place—Burj Khalifa, Moon, Pyramids, Niagara..."
           className="flex-1 rounded-md border border-[#DCD5CC] bg-white px-4 py-3 text-sm text-[#171514] placeholder:text-[#968F88] focus:border-[#8A283A] focus:outline-none dark:border-[#322D2A] dark:bg-[#171514] dark:text-[#F3EFEA] dark:focus:border-[#D67385]"
         />
         <button

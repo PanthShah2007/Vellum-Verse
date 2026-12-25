@@ -1,258 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   Loader2,
   Pause,
   Play,
   RotateCcw,
+  Search,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { CARD_BACKGROUNDS, getBackgroundById } from '../data/backgrounds';
-
-type ParticleKind = 'gold' | 'marigold' | 'rose' | 'stars' | 'snow';
-
-interface VideoScene {
-  id: string;
-  label: string;
-  backgroundId: string;
-  eyebrow: string;
-  headline: string;
-  body: string;
-  detail: string;
-  particle: ParticleKind;
-}
-
-interface VideoPreset {
-  id: string;
-  name: string;
-  category: string;
-  description: string;
-  scenes: VideoScene[];
-}
-
-const VIDEO_PRESETS: VideoPreset[] = [
-  {
-    id: 'destination-scenery-wedding',
-    name: 'Destination Scenery Wedding Film',
-    category: 'Natural Scenery · 5 Scenes',
-    description: 'Waterfall mandap, Northern Lights, snowy Alps, sunset beach & lake palace.',
-    scenes: [
-      {
-        id: 'd1',
-        label: 'Waterfall',
-        backgroundId: 'waterfall-mandap',
-        eyebrow: 'Destination Wedding',
-        headline: 'Aarav & Diya',
-        body: 'Surrounded by cascading falls and sunlit mist, we invite you to witness our vows.',
-        detail: '14 November 2026 · Waterfall Mandap',
-        particle: 'gold',
-      },
-      {
-        id: 'd2',
-        label: 'Aurora',
-        backgroundId: 'northern-lights',
-        eyebrow: 'Under the Northern Lights',
-        headline: 'Written in the Sky',
-        body: 'Celebrate our twilight welcome evening beneath shimmering arctic ribbons.',
-        detail: '15 November · 8:00 PM · Glass Observatory',
-        particle: 'stars',
-      },
-      {
-        id: 'd3',
-        label: 'Alps Snow',
-        backgroundId: 'snow-alps',
-        eyebrow: 'Alpine Vow Renewal',
-        headline: 'Pure & Timeless',
-        body: 'Crisp mountain air, drifting snowflakes, and heartfelt promises.',
-        detail: '16 November · 11:00 AM · Alpine Chapel',
-        particle: 'snow',
-      },
-      {
-        id: 'd4',
-        label: 'Beach',
-        backgroundId: 'sunset-beach',
-        eyebrow: 'Golden Hour Shores',
-        headline: 'Sunset Reception',
-        body: 'Barefoot toasts, warm ocean breeze, and candlelit tables by the tide.',
-        detail: '16 November · 5:30 PM · Coral Canopy',
-        particle: 'rose',
-      },
-      {
-        id: 'd5',
-        label: 'Lake Palace',
-        backgroundId: 'udaipur-lake',
-        eyebrow: 'Grand Finale',
-        headline: 'Diyas on the Water',
-        body: 'Join us across shimmering reflections for music, feasting, and celebration.',
-        detail: 'RSVP by 20 October · Udaipur Lakefront',
-        particle: 'gold',
-      },
-    ],
-  },
-  {
-    id: 'royal-indian-wedding',
-    name: 'Royal Palace Wedding Film',
-    category: 'Wedding Suite · 4 Scenes',
-    description: 'Save the Date, Haldi, Garba & Sangeet, and Royal Wedding ceremony.',
-    scenes: [
-      {
-        id: 's1',
-        label: 'Save the Date',
-        backgroundId: 'royal-maroon-gold',
-        eyebrow: 'Shubh Vivah · Save the Date',
-        headline: 'Aarav & Diya',
-        body: 'With the blessings of our families, we joyfully invite you to celebrate our wedding.',
-        detail: '14–16 November 2026 · Udaipur',
-        particle: 'gold',
-      },
-      {
-        id: 's2',
-        label: 'Haldi & Pithi',
-        backgroundId: 'marigold-saffron',
-        eyebrow: 'Day One · Morning Sun',
-        headline: 'Haldi & Pithi',
-        body: 'Come dressed in hues of marigold for turmeric blessings, songs, and laughter.',
-        detail: '14 November · 10:00 AM · Courtyard Lawn',
-        particle: 'marigold',
-      },
-      {
-        id: 's3',
-        label: 'Garba & Sangeet',
-        backgroundId: 'peacock-teal',
-        eyebrow: 'Day One · Evening',
-        headline: 'Garba & Sangeet',
-        body: 'Join us beneath hanging lanterns for Raas-Garba, music, and royal dining.',
-        detail: '14 November · 7:30 PM · Mirror Pavilion',
-        particle: 'gold',
-      },
-      {
-        id: 's4',
-        label: 'Wedding & Reception',
-        backgroundId: 'sapphire-celestial',
-        eyebrow: 'The Sacred Union',
-        headline: 'Vows & Gala Reception',
-        body: 'Witness our sacred pheras followed by candlelit celebration under the stars.',
-        detail: '15 November · 6:00 PM · City Palace Terrace',
-        particle: 'stars',
-      },
-    ],
-  },
-  {
-    id: 'celestial-reception',
-    name: 'Celestial Evening Gala',
-    category: 'Wedding & Reception · 3 Scenes',
-    description: 'Midnight velvet constellations with shimmering gold foil transitions.',
-    scenes: [
-      {
-        id: 'c1',
-        label: 'Opening',
-        backgroundId: 'sapphire-celestial',
-        eyebrow: 'Written in the Stars',
-        headline: 'Maya & Julian',
-        body: 'Two journeys, one horizon. We invite you to share our brightest evening.',
-        detail: '12 December 2026',
-        particle: 'stars',
-      },
-      {
-        id: 'c2',
-        label: 'Dinner & Dance',
-        backgroundId: 'royal-evening',
-        eyebrow: 'Reception & Cocktails',
-        headline: 'An Evening by Candlelight',
-        body: 'Fine dining, heartfelt toasts, and dancing long into the midnight glow.',
-        detail: '7:30 PM · The Grand Ballroom',
-        particle: 'gold',
-      },
-      {
-        id: 'c3',
-        label: 'RSVP',
-        backgroundId: 'obsidian-deco',
-        eyebrow: 'Kindly Respond',
-        headline: 'See You Under the Stars',
-        body: 'Please confirm your presence as we raise a glass to forever.',
-        detail: 'RSVP by 1 December · Black Tie Optional',
-        particle: 'stars',
-      },
-    ],
-  },
-  {
-    id: 'garden-botanical',
-    name: 'Botanical Garden Romance',
-    category: 'Wedding & Anniversary · 3 Scenes',
-    description: 'Soft hand-painted roses, dahlias, and drifting blush petals.',
-    scenes: [
-      {
-        id: 'g1',
-        label: 'Invitation',
-        backgroundId: 'wedding-botanical',
-        eyebrow: 'Together With Our Families',
-        headline: 'Ananya & Kabir',
-        body: 'Come witness our vows in a blooming sunlit conservatory.',
-        detail: 'Saturday, 22 November 2026',
-        particle: 'rose',
-      },
-      {
-        id: 'g2',
-        label: 'The Ceremony',
-        backgroundId: 'lotus-blush',
-        eyebrow: 'Afternoon Vows',
-        headline: 'Garden Exchange',
-        body: 'Soft strings, fresh blossoms, and promises spoken from the heart.',
-        detail: '4:00 PM · The Rose Courtyard',
-        particle: 'rose',
-      },
-      {
-        id: 'g3',
-        label: 'Celebration',
-        backgroundId: 'celebration-gala',
-        eyebrow: 'Toasts & Sweets',
-        headline: 'Celebrate Love With Us',
-        body: 'Stay for champagne, acoustic music, and an unforgettable evening together.',
-        detail: 'Kindly RSVP by 10 November',
-        particle: 'gold',
-      },
-    ],
-  },
-  {
-    id: 'milestone-celebration',
-    name: 'Birthday & Milestone Film',
-    category: 'Birthday / Anniversary · 3 Scenes',
-    description: 'Glamorous warm champagne bokeh and floating golden sparkles.',
-    scenes: [
-      {
-        id: 'm1',
-        label: 'Toast',
-        backgroundId: 'celebration-gala',
-        eyebrow: 'You Are Invited',
-        headline: 'A Toast to Elena',
-        body: 'Join us in celebrating twenty-five radiant years of laughter and grace.',
-        detail: 'Saturday, 19 December 2026',
-        particle: 'gold',
-      },
-      {
-        id: 'm2',
-        label: 'Evening',
-        backgroundId: 'burgundy-velvet',
-        eyebrow: 'Cocktails & Music',
-        headline: 'Dinner Under Warm Lights',
-        body: 'Great company, cake, music, and memories waiting to be made.',
-        detail: '8:00 PM · Rooftop Conservatory',
-        particle: 'gold',
-      },
-      {
-        id: 'm3',
-        label: 'Join Us',
-        backgroundId: 'sapphire-celestial',
-        eyebrow: 'Save Your Spot',
-        headline: 'Cheers to What’s Next',
-        body: 'We cannot wait to raise a glass together.',
-        detail: 'RSVP by 10 December',
-        particle: 'stars',
-      },
-    ],
-  },
-];
+import {
+  VIDEO_CATEGORIES,
+  VIDEO_PRESETS,
+  type ParticleKind,
+  type VideoCategory,
+  type VideoPreset,
+  type VideoScene,
+} from '../data/videoPresets';
 
 interface Particle {
   x: number;
@@ -274,10 +39,10 @@ function createParticles(count: number): Particle[] {
   return Array.from({ length: count }).map(() => ({
     x: Math.random() * CANVAS_W,
     y: Math.random() * CANVAS_H,
-    size: 2.5 + Math.random() * 6,
+    size: 2.8 + Math.random() * 6.2,
     speedY: 16 + Math.random() * 34,
     speedX: -12 + Math.random() * 24,
-    alpha: 0.25 + Math.random() * 0.65,
+    alpha: 0.28 + Math.random() * 0.65,
     rotation: Math.random() * Math.PI * 2,
     rotSpeed: -1 + Math.random() * 2,
   }));
@@ -311,6 +76,8 @@ interface VideoStudioPageProps {
 }
 
 export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
+  const [selectedCategory, setSelectedCategory] = useState<VideoCategory>('All');
+  const [searchQuery, setSearchQuery] = useState('');
   const [presetId, setPresetId] = useState(VIDEO_PRESETS[0].id);
   const [scenes, setScenes] = useState<VideoScene[]>(() =>
     VIDEO_PRESETS[0].scenes.map((s) => ({ ...s }))
@@ -323,14 +90,28 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
   const [recordPct, setRecordPct] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const playerSectionRef = useRef<HTMLDivElement>(null);
   const imagesRef = useRef<Record<string, HTMLImageElement>>({});
-  const particlesRef = useRef<Particle[]>(createParticles(34));
+  const particlesRef = useRef<Particle[]>(createParticles(36));
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioTimerRef = useRef<number | null>(null);
 
   const totalDuration = scenes.length * SCENE_DURATION;
 
-  // Preload all needed images
+  const filteredPresets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return VIDEO_PRESETS.filter((preset) => {
+      if (selectedCategory !== 'All' && preset.category !== selectedCategory) return false;
+      if (!q) return true;
+      return (
+        preset.name.toLowerCase().includes(q) ||
+        preset.category.toLowerCase().includes(q) ||
+        preset.description.toLowerCase().includes(q)
+      );
+    });
+  }, [selectedCategory, searchQuery]);
+
+  // Preload active scene images
   useEffect(() => {
     const uniqueSrcs = new Set<string>();
     scenes.forEach((s) => {
@@ -348,7 +129,6 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
     });
   }, [scenes]);
 
-  // Subtle Web Audio harp chime progression when sound enabled
   const stopAudio = useCallback(() => {
     if (audioTimerRef.current) {
       window.clearInterval(audioTimerRef.current);
@@ -366,7 +146,9 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
       return;
     }
     try {
-      const AudioContextCtor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioContextCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new AudioContextCtor();
       audioCtxRef.current = ctx;
 
@@ -404,14 +186,8 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
     return stopAudio;
   }, [soundOn, playing, stopAudio]);
 
-  // Render a single scene onto canvas
   const drawSceneLayer = useCallback(
-    (
-      ctx: CanvasRenderingContext2D,
-      scene: VideoScene,
-      localT: number,
-      alpha: number
-    ) => {
+    (ctx: CanvasRenderingContext2D, scene: VideoScene, localT: number, alpha: number) => {
       if (alpha <= 0.001) return;
       const bg = getBackgroundById(scene.backgroundId);
       const img = bg.src ? imagesRef.current[bg.src] : undefined;
@@ -419,17 +195,17 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
       ctx.save();
       ctx.globalAlpha = alpha;
 
-      // Ken Burns zoom animation
+      // Smooth Ken Burns zoom & gentle pan
       const progress = Math.max(0, Math.min(1, localT / SCENE_DURATION));
-      const kenBurns = 1.0 + progress * 0.09;
+      const kenBurns = 1.0 + progress * 0.095;
 
       if (img) {
-        const zoom = (bg.zoom ?? 1.15) * kenBurns;
+        const zoom = (bg.zoom ?? 1.08) * kenBurns;
         const scale = Math.max(CANVAS_W / img.width, CANVAS_H / img.height) * zoom;
         const drawW = img.width * scale;
         const drawH = img.height * scale;
         const dx = (CANVAS_W - drawW) / 2;
-        const dy = (CANVAS_H - drawH) / 2;
+        const dy = (CANVAS_H - drawH) / 2 - progress * 12;
         ctx.save();
         if (bg.cssFilter) ctx.filter = bg.cssFilter;
         ctx.drawImage(img, dx, dy, drawW, drawH);
@@ -439,101 +215,102 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       }
 
-      // Soft center contrast glow for effortless legibility
-      const veil = ctx.createRadialGradient(
-        CANVAS_W / 2,
-        CANVAS_H / 2,
-        30,
-        CANVAS_W / 2,
-        CANVAS_H / 2,
-        CANVAS_W * 0.72
-      );
+      // Upper & lower cinematic gradient veil so couple & scenery stay crisp while text pops
+      const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
       if (bg.isDark) {
-        veil.addColorStop(0, 'rgba(8, 10, 14, 0.34)');
-        veil.addColorStop(1, 'rgba(8, 10, 14, 0.14)');
+        grad.addColorStop(0, 'rgba(6, 9, 14, 0.70)');
+        grad.addColorStop(0.32, 'rgba(6, 9, 14, 0.25)');
+        grad.addColorStop(0.62, 'rgba(6, 9, 14, 0.16)');
+        grad.addColorStop(1, 'rgba(6, 9, 14, 0.80)');
       } else {
-        veil.addColorStop(0, 'rgba(252, 248, 240, 0.56)');
-        veil.addColorStop(1, 'rgba(252, 248, 240, 0.08)');
+        grad.addColorStop(0, 'rgba(252, 249, 243, 0.76)');
+        grad.addColorStop(0.34, 'rgba(252, 249, 243, 0.22)');
+        grad.addColorStop(0.62, 'rgba(10, 9, 10, 0.10)');
+        grad.addColorStop(1, 'rgba(10, 9, 10, 0.80)');
       }
-      ctx.fillStyle = veil;
+      ctx.fillStyle = grad;
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-      // Animated staggered typography
-      const tEyebrow = easeOutCubic((localT - 0.15) / 0.75);
-      const tHead = easeOutCubic((localT - 0.35) / 0.85);
-      const tLine = easeOutCubic((localT - 0.55) / 0.8);
-      const tBody = easeOutCubic((localT - 0.75) / 0.85);
-      const tDetail = easeOutCubic((localT - 1.0) / 0.85);
+      // Subtle luxury hairline border frame
+      ctx.save();
+      ctx.strokeStyle = 'rgba(243, 208, 130, 0.42)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(20, 20, CANVAS_W - 40, CANVAS_H - 40);
+      ctx.restore();
+
+      // Animated staggered typography: eyebrow & headline float elegantly in upper sky, message/detail at lower band
+      const tEyebrow = easeOutCubic((localT - 0.12) / 0.75);
+      const tHead = easeOutCubic((localT - 0.30) / 0.85);
+      const tLine = easeOutCubic((localT - 0.50) / 0.75);
+      const tBody = easeOutCubic((localT - 0.72) / 0.85);
+      const tDetail = easeOutCubic((localT - 0.96) / 0.85);
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      // Eyebrow
+      // Top Eyebrow
       ctx.save();
       ctx.globalAlpha = alpha * tEyebrow;
-      ctx.fillStyle = bg.defaultAccent;
+      ctx.fillStyle = bg.isDark ? '#F5D58B' : '#8A283A';
       ctx.font = '600 13px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText(scene.eyebrow.toUpperCase(), CANVAS_W / 2, 340 + (1 - tEyebrow) * 18);
+      ctx.fillText(scene.eyebrow.toUpperCase(), CANVAS_W / 2, 118 + (1 - tEyebrow) * 16);
       ctx.restore();
 
-      // Headline
+      // Top Headline
       ctx.save();
       ctx.globalAlpha = alpha * tHead;
       ctx.font = '600 48px "Cormorant Garamond", Georgia, serif';
       if (bg.isDark) {
-        const g = ctx.createLinearGradient(120, 390, 420, 450);
-        g.addColorStop(0, '#C99D4A');
-        g.addColorStop(0.5, '#F8E7B6');
-        g.addColorStop(1, '#BE8F38');
+        const g = ctx.createLinearGradient(110, 145, 430, 210);
+        g.addColorStop(0, '#D4A852');
+        g.addColorStop(0.5, '#FAF0CE');
+        g.addColorStop(1, '#C9983F');
         ctx.fillStyle = g;
       } else {
-        ctx.fillStyle = bg.defaultInk;
+        ctx.fillStyle = '#221B17';
       }
-      const hLines = wrapLines(ctx, scene.headline, 360);
+      const hLines = wrapLines(ctx, scene.headline, 410);
       hLines.forEach((line, i) => {
-        ctx.fillText(line, CANVAS_W / 2, 412 + i * 52 + (1 - tHead) * 24);
+        ctx.fillText(line, CANVAS_W / 2, 168 + i * 50 + (1 - tHead) * 20);
       });
       ctx.restore();
 
-      const afterH = 412 + hLines.length * 52 + 8;
+      const afterH = 168 + hLines.length * 50 + 2;
 
-      // Ornamental gold rule expanding outward
+      // Ornamental rule expanding outward under headline
       ctx.save();
       ctx.globalAlpha = alpha * tLine;
-      ctx.strokeStyle = bg.defaultAccent;
-      ctx.lineWidth = 1.6;
-      const halfLen = 58 * tLine;
+      ctx.strokeStyle = bg.isDark ? '#F3D082' : '#8A283A';
+      ctx.lineWidth = 1.5;
+      const halfLen = 54 * tLine;
       ctx.beginPath();
       ctx.moveTo(CANVAS_W / 2 - halfLen, afterH);
       ctx.lineTo(CANVAS_W / 2 + halfLen, afterH);
       ctx.stroke();
-      ctx.fillStyle = bg.defaultAccent;
+      ctx.fillStyle = bg.isDark ? '#F3D082' : '#8A283A';
       ctx.beginPath();
-      ctx.arc(CANVAS_W / 2, afterH, 3.2 * tLine, 0, Math.PI * 2);
+      ctx.arc(CANVAS_W / 2, afterH, 3 * tLine, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      // Body
+      // Lower body message (keeps middle clear so couples, waterfalls & monuments shine unobstructed!)
       ctx.save();
       ctx.globalAlpha = alpha * tBody;
-      ctx.fillStyle = bg.defaultInk;
+      ctx.fillStyle = '#FAF6EF';
       ctx.font = '400 22px "Cormorant Garamond", Georgia, serif';
-      const bLines = wrapLines(ctx, scene.body, 340);
+      const bLines = wrapLines(ctx, scene.body, 380);
+      const bodyStartY = 810 - bLines.length * 29;
       bLines.forEach((line, i) => {
-        ctx.fillText(line, CANVAS_W / 2, afterH + 46 + i * 31 + (1 - tBody) * 18);
+        ctx.fillText(line, CANVAS_W / 2, bodyStartY + i * 29 + (1 - tBody) * 16);
       });
       ctx.restore();
 
-      // Event detail pill line
+      // Lower detail line
       ctx.save();
       ctx.globalAlpha = alpha * tDetail;
-      ctx.fillStyle = bg.defaultAccent;
+      ctx.fillStyle = '#F5D58B';
       ctx.font = '600 14px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText(
-        scene.detail,
-        CANVAS_W / 2,
-        afterH + 68 + bLines.length * 31 + (1 - tDetail) * 16
-      );
+      ctx.fillText(scene.detail, CANVAS_W / 2, 868 + (1 - tDetail) * 14);
       ctx.restore();
 
       ctx.restore();
@@ -545,38 +322,60 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
     (ctx: CanvasRenderingContext2D, kind: ParticleKind, dt: number) => {
       const particles = particlesRef.current;
       particles.forEach((p) => {
-        p.y += p.speedY * dt;
-        p.x += (p.speedX + Math.sin(p.y * 0.02) * 14) * dt;
+        const rising = kind === 'lanterns';
+        p.y += (rising ? -p.speedY * 0.8 : p.speedY) * dt;
+        p.x += (p.speedX * (rising ? 0.45 : 1) + Math.sin(p.y * 0.02) * 14) * dt;
         p.rotation += p.rotSpeed * dt;
-        if (p.y > CANVAS_H + 16) {
-          p.y = -12;
+
+        if (rising && p.y < -24) {
+          p.y = CANVAS_H + 18;
+          p.x = Math.random() * CANVAS_W;
+        } else if (!rising && p.y > CANVAS_H + 18) {
+          p.y = -14;
           p.x = Math.random() * CANVAS_W;
         }
-        if (p.x < -16) p.x = CANVAS_W + 12;
-        if (p.x > CANVAS_W + 16) p.x = -12;
+        if (p.x < -18) p.x = CANVAS_W + 14;
+        if (p.x > CANVAS_W + 18) p.x = -14;
 
         ctx.save();
         ctx.translate(p.x, p.y);
-        ctx.rotate(p.rotation);
+        ctx.rotate(rising ? 0 : p.rotation);
         ctx.globalAlpha = p.alpha;
 
         if (kind === 'marigold') {
-          ctx.fillStyle = p.size > 5.5 ? '#F59E0B' : '#FDE047';
+          ctx.fillStyle = p.size > 5.8 ? '#F59E0B' : '#FDE047';
           ctx.beginPath();
           ctx.ellipse(0, 0, p.size, p.size * 0.62, 0, 0, Math.PI * 2);
           ctx.fill();
         } else if (kind === 'rose') {
-          ctx.fillStyle = p.size > 5.5 ? '#E8A4AF' : '#F6D3D8';
+          ctx.fillStyle = p.size > 5.8 ? '#E8A4AF' : '#F6D3D8';
           ctx.beginPath();
           ctx.ellipse(0, 0, p.size * 1.1, p.size * 0.68, 0, 0, Math.PI * 2);
           ctx.fill();
+        } else if (kind === 'sakura') {
+          ctx.fillStyle = p.size > 5.5 ? '#FBCFE8' : '#F9A8D4';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.size * 1.15, p.size * 0.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (kind === 'lanterns') {
+          const r = p.size * 1.25;
+          const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, r * 2.4);
+          glow.addColorStop(0, 'rgba(255, 224, 130, 0.92)');
+          glow.addColorStop(0.5, 'rgba(245, 158, 11, 0.35)');
+          glow.addColorStop(1, 'rgba(245, 158, 11, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 2.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#FEF3C7';
+          ctx.fillRect(-r * 0.45, -r * 0.6, r * 0.9, r * 1.1);
         } else if (kind === 'stars') {
           ctx.fillStyle = '#F7E2A6';
           ctx.beginPath();
           ctx.arc(0, 0, p.size * 0.42, 0, Math.PI * 2);
           ctx.fill();
         } else if (kind === 'snow') {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
           ctx.beginPath();
           ctx.arc(0, 0, p.size * 0.56, 0, Math.PI * 2);
           ctx.fill();
@@ -642,12 +441,15 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
     return () => cancelAnimationFrame(rafId);
   }, [playing, recording, scenes, totalDuration, drawSceneLayer, drawParticles]);
 
-  const handleSelectPreset = (preset: VideoPreset) => {
+  const handleSelectPreset = (preset: VideoPreset, shouldScroll = false) => {
     setPresetId(preset.id);
     setScenes(preset.scenes.map((s) => ({ ...s })));
     setSelectedSceneIdx(0);
     setElapsed(0);
     setPlaying(true);
+    if (shouldScroll) {
+      playerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   };
 
   const updateScene = <K extends keyof VideoScene>(key: K, value: VideoScene[K]) => {
@@ -709,6 +511,7 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
 
   const currentSceneIdx = Math.min(scenes.length - 1, Math.floor(elapsed / SCENE_DURATION));
   const activeScene = scenes[selectedSceneIdx] || scenes[0];
+  const activePreset = VIDEO_PRESETS.find((p) => p.id === presetId) || VIDEO_PRESETS[0];
 
   const inputClass =
     'w-full rounded-md border border-[#DCD5CC] bg-white px-3.5 py-2.5 text-sm text-[#171514] focus:border-[#8A283A] focus:outline-none dark:border-[#322D2A] dark:bg-[#141211] dark:text-[#F3EFEA] dark:focus:border-[#DFB66A]';
@@ -718,15 +521,16 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
       <div className="flex flex-col justify-between gap-6 border-b border-[#E5DFD7] pb-8 md:flex-row md:items-end dark:border-[#262321]">
         <div>
           <p className="mb-2 text-xs font-medium tracking-[0.16em] text-[#8A283A] uppercase dark:text-[#DFB66A]">
-            Animated Invitation Cinema
+            {VIDEO_PRESETS.length} Animated Video Themes · World Scenery &amp; Couples
           </p>
           <h1 className="font-display text-4xl font-medium tracking-tight text-[#171514] sm:text-5xl dark:text-[#F5F1EC]">
             Wedding &amp; Event Video Invitations
           </h1>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#5C554F] dark:text-[#ABA49C]">
-            Create multi-chapter animated video invitations with drifting petals, golden
-            sparkle dust, Ken Burns motion, ambient harp chords, and instant WebM video
-            download for WhatsApp &amp; Instagram Stories.
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#5C554F] dark:text-[#ABA49C]">
+            Choose from {VIDEO_PRESETS.length} cinematic multi-scene video invitations featuring
+            bride &amp; groom portraits, Taj Mahal, Santorini, Paris, Banff, Kyoto cherry
+            blossoms, Maldives, Sahara starlight, Cappadocia balloons, Amalfi Coast, Venice,
+            Bali, Swiss Alps, and waterfall mandaps. Export directly as downloadable WebM video.
           </p>
         </div>
 
@@ -745,45 +549,28 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
         </button>
       </div>
 
-      {/* Theme Preset Strip */}
-      <div className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        {VIDEO_PRESETS.map((preset) => {
-          const active = preset.id === presetId;
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => handleSelectPreset(preset)}
-              className={`cursor-pointer rounded-md border p-4 text-left transition-colors ${
-                active
-                  ? 'border-[#8A283A] bg-[#F6ECEE] dark:border-[#DFB66A] dark:bg-[#231B12]'
-                  : 'border-[#E2DBD2] bg-white hover:border-[#BDB3A7] dark:border-[#2C2825] dark:bg-[#171514]'
-              }`}
-            >
-              <p className="text-[11px] font-medium text-[#8A283A] dark:text-[#DFB66A]">
-                {preset.category}
-              </p>
-              <h2 className="mt-1 font-display text-xl font-medium text-[#171514] dark:text-[#F3EFEA]">
-                {preset.name}
-              </h2>
-              <p className="mt-1 text-xs text-[#6B645D] dark:text-[#9D968E]">
-                {preset.description}
-              </p>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Split Video Player & Editor */}
-      <div className="mt-10 grid gap-10 lg:grid-cols-12 lg:items-start">
+      {/* Live Split Video Player & Chapter Editor */}
+      <div
+        ref={playerSectionRef}
+        className="mt-10 grid scroll-mt-24 gap-10 lg:grid-cols-12 lg:items-start"
+      >
         {/* Live 9:16 Video Canvas */}
         <section className="flex flex-col items-center lg:col-span-5">
+          <div className="mb-3 w-full max-w-[360px] text-center">
+            <p className="text-[11px] font-medium tracking-[0.14em] text-[#8A283A] uppercase dark:text-[#DFB66A]">
+              Now Playing · {activePreset.category}
+            </p>
+            <h2 className="font-display text-2xl font-medium text-[#171514] dark:text-[#F5F1EC]">
+              {activePreset.name}
+            </h2>
+          </div>
+
           <div className="relative overflow-hidden rounded-xl border border-[#DFD8CF] bg-[#120F0E] shadow-2xl dark:border-[#322C28]">
             <canvas
               ref={canvasRef}
               width={CANVAS_W}
               height={CANVAS_H}
-              className="block h-[580px] w-auto max-w-full sm:h-[640px]"
+              className="block h-[560px] w-auto max-w-full sm:h-[620px]"
             />
           </div>
 
@@ -829,7 +616,7 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
                     setElapsed(idx * SCENE_DURATION);
                     setSelectedSceneIdx(idx);
                   }}
-                  className={`flex-1 cursor-pointer rounded py-1.5 text-[10px] font-medium transition-colors ${
+                  className={`flex-1 cursor-pointer truncate rounded py-1.5 text-[10px] font-medium transition-colors ${
                     currentSceneIdx === idx
                       ? 'bg-[#8A283A] text-white dark:bg-[#DFB66A] dark:text-[#120F0E]'
                       : 'bg-[#ECE7E0] text-[#5C554F] dark:bg-[#23201E] dark:text-[#A59E96]'
@@ -929,6 +716,8 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
                   className={inputClass}
                 >
                   <option value="gold">Golden Sparkle Dust</option>
+                  <option value="lanterns">Rising Golden Sky Lanterns</option>
+                  <option value="sakura">Falling Cherry Blossom Petals</option>
                   <option value="snow">Falling Alpine Snowflakes</option>
                   <option value="marigold">Falling Marigold Petals</option>
                   <option value="rose">Falling Blush Rose Petals</option>
@@ -939,10 +728,10 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
 
             <div>
               <span className="mb-2 block text-xs font-medium text-[#5A534E] dark:text-[#B5AEA6]">
-                Scene Scenery &amp; Artwork
+                Scene Scenery, Couple &amp; Artwork ({CARD_BACKGROUNDS.length} backgrounds)
               </span>
-              <div className="grid grid-cols-5 gap-2 sm:grid-cols-6">
-                {CARD_BACKGROUNDS.slice(0, 18).map((bg) => {
+              <div className="studio-scroll grid max-h-[260px] grid-cols-5 gap-2 overflow-y-auto pr-1 sm:grid-cols-7">
+                {CARD_BACKGROUNDS.map((bg) => {
                   const active = activeScene.backgroundId === bg.id;
                   return (
                     <button
@@ -950,7 +739,7 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
                       type="button"
                       onClick={() => updateScene('backgroundId', bg.id)}
                       title={bg.name}
-                      className={`aspect-[3/4] cursor-pointer overflow-hidden rounded-sm border-2 ${
+                      className={`aspect-[3/4] cursor-pointer overflow-hidden rounded-sm border-2 transition-transform hover:scale-[1.04] ${
                         active
                           ? 'border-[#8A283A] dark:border-[#DFB66A]'
                           : 'border-[#E2DBD2] dark:border-[#2E2A27]'
@@ -963,7 +752,7 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
                           referrerPolicy="no-referrer"
                           className="h-full w-full object-cover"
                           style={{
-                            transform: `scale(${bg.zoom ?? 1.1})`,
+                            transform: `scale(${bg.zoom ?? 1.05})`,
                             filter: bg.cssFilter,
                           }}
                         />
@@ -976,6 +765,114 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
           </div>
         </aside>
       </div>
+
+      {/* 32 Video Invitation Library Browser */}
+      <section className="mt-16 border-t border-[#E5DFD7] pt-12 dark:border-[#262321]">
+        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+          <div>
+            <p className="text-xs font-medium tracking-[0.16em] text-[#8A283A] uppercase dark:text-[#DFB66A]">
+              Complete Video Library
+            </p>
+            <h2 className="mt-1 font-display text-3xl font-medium text-[#171514] sm:text-4xl dark:text-[#F5F1EC]">
+              Browse All {VIDEO_PRESETS.length} Video Invitation Themes
+            </h2>
+          </div>
+
+          <div className="relative w-full md:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8C847C]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search Bali, Taj, Aurora, couple..."
+              className={`${inputClass} pl-9`}
+            />
+          </div>
+        </div>
+
+        {/* Category Filter Tabs */}
+        <div className="mt-6 flex flex-wrap gap-2">
+          {VIDEO_CATEGORIES.map((cat) => {
+            const count =
+              cat === 'All'
+                ? VIDEO_PRESETS.length
+                : VIDEO_PRESETS.filter((p) => p.category === cat).length;
+            const active = selectedCategory === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={`cursor-pointer rounded-md border px-3.5 py-2 text-xs font-medium transition-colors ${
+                  active
+                    ? 'border-[#8A283A] bg-[#8A283A] text-white dark:border-[#DFB66A] dark:bg-[#DFB66A] dark:text-[#120F0E]'
+                    : 'border-[#DCD5CC] bg-white text-[#524B46] hover:border-[#8A283A] dark:border-[#2E2A27] dark:bg-[#171514] dark:text-[#B5AEA6]'
+                }`}
+              >
+                {cat} ({count})
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Visual Thumbnail Grid of 32 Video Films */}
+        <div className="mt-8 grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+          {filteredPresets.map((preset) => {
+            const active = preset.id === presetId;
+            const coverBg = getBackgroundById(preset.scenes[0].backgroundId);
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => handleSelectPreset(preset, true)}
+                className={`group flex cursor-pointer flex-col overflow-hidden rounded-lg border text-left transition-all hover:-translate-y-0.5 hover:shadow-xl ${
+                  active
+                    ? 'border-[#8A283A] ring-2 ring-[#8A283A]/30 dark:border-[#DFB66A] dark:ring-[#DFB66A]/30'
+                    : 'border-[#E2DBD2] bg-white dark:border-[#2C2825] dark:bg-[#171514]'
+                }`}
+              >
+                <div className="relative aspect-[3/4] w-full overflow-hidden bg-[#141210]">
+                  {coverBg.src && (
+                    <img
+                      src={coverBg.src}
+                      alt={preset.name}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      style={{ filter: coverBg.cssFilter }}
+                    />
+                  )}
+                  <div
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/15"
+                    aria-hidden="true"
+                  />
+                  <div className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform group-hover:scale-110">
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                  </div>
+                  <div className="absolute inset-x-4 bottom-4 text-white">
+                    <p className="text-[10px] font-medium tracking-[0.14em] text-[#F3D082] uppercase">
+                      {preset.subtitle}
+                    </p>
+                    <h3 className="mt-1 font-display text-xl font-medium leading-tight">
+                      {preset.name}
+                    </h3>
+                  </div>
+                </div>
+                <div className="p-3.5">
+                  <p className="text-xs leading-relaxed text-[#5C554F] dark:text-[#ABA49C]">
+                    {preset.description}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {filteredPresets.length === 0 && (
+          <p className="mt-10 text-center text-sm text-[#6B645D] dark:text-[#9D968E]">
+            No video invitations matched your search. Try “Taj”, “Santorini”, “Aurora”, or “Couple”.
+          </p>
+        )}
+      </section>
     </main>
   );
 }

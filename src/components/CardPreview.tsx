@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CardData } from '../types/card';
 import { getBackgroundById } from '../data/catalog';
 
@@ -95,6 +95,9 @@ function FrameOverlay({ frame, color }: { frame: CardData['frame']; color: strin
 export function CardPreview({ card, compact = false, className = '', id }: CardPreviewProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const bg = getBackgroundById(card.backgroundId);
+  useEffect(() => {
+    setImgFailed(false);
+  }, [card.customImageUrl, bg.src]);
   const imageSrc = card.customImageUrl || (bg.kind === 'image' && !imgFailed ? bg.src : undefined);
   const variant = card.layoutVariant || (bg.isScenery ? 'sky-top' : 'classic');
 
