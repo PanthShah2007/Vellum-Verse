@@ -173,6 +173,16 @@ export function CardStudio({
     e.target.value = '';
   };
 
+  const readJsonSafe = async (res: Response) => {
+    const text = await res.text();
+    if (!text) return null;
+    try {
+      return JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  };
+
   const handleGenerateAI = async () => {
     setAiLoading(true);
     setAiError(null);
@@ -190,11 +200,16 @@ export function CardStudio({
           details,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'Could not generate suggestions.');
+      const data = await readJsonSafe(res);
+      if (!res.ok || !data) {
+        throw new Error(
+          (typeof data?.error === 'string' && data.error) ||
+            (res.status === 404 || res.status === 405
+              ? 'The AI writer endpoint (/api/personalize) is not available on this deployment yet. Deploy the /api folder and set GEMINI_API_KEY in Vercel Environment Variables.'
+              : 'Could not generate suggestions.')
+        );
       }
-      setSuggestions(Array.isArray(data?.suggestions) ? data.suggestions : []);
+      setSuggestions(Array.isArray(data.suggestions) ? (data.suggestions as AISuggestion[]) : []);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Unable to reach AI writer.');
     } finally {
@@ -219,16 +234,21 @@ export function CardStudio({
           language,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'Could not refine card text.');
+      const data = await readJsonSafe(res);
+      if (!res.ok || !data) {
+        throw new Error(
+          (typeof data?.error === 'string' && data.error) ||
+            (res.status === 404 || res.status === 405
+              ? 'The AI refine endpoint (/api/refine) is not available on this deployment yet. Deploy the /api folder and set GEMINI_API_KEY in Vercel Environment Variables.'
+              : 'Could not refine card text.')
+        );
       }
       onChangeCard({
         ...card,
-        eyebrow: data.eyebrow ?? card.eyebrow,
-        headline: data.headline ?? card.headline,
-        message: data.message ?? card.message,
-        signOff: data.signOff ?? card.signOff,
+        eyebrow: typeof data.eyebrow === 'string' ? data.eyebrow : card.eyebrow,
+        headline: typeof data.headline === 'string' ? data.headline : card.headline,
+        message: typeof data.message === 'string' ? data.message : card.message,
+        signOff: typeof data.signOff === 'string' ? data.signOff : card.signOff,
       });
       onNotify(`Message updated (${action}).`, 'success');
     } catch (err) {

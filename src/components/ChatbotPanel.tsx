@@ -148,10 +148,16 @@ export function ChatbotPanel({
       );
 
       if (!result.ok || !result.data) {
+        const fallbackMsg =
+          result.status === 404 || result.status === 405
+            ? 'The AI API endpoint (/api/chat) is not available on this deployment yet. Make sure the /api folder is deployed and GEMINI_API_KEY is added in Vercel Environment Variables.'
+            : result.status >= 500 && !result.data
+              ? 'The AI service returned an unexpected server response. Verify GEMINI_API_KEY is set and try again.'
+              : 'Unable to generate design right now. Please tap retry.';
         const errMsg =
           (typeof result.data?.error === 'string' && result.data.error) ||
           result.rawError ||
-          'Unable to generate design right now. Please tap retry.';
+          fallbackMsg;
         throw new Error(errMsg);
       }
 
