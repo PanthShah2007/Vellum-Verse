@@ -8,6 +8,7 @@ import {
   Search,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { CARD_BACKGROUNDS, getBackgroundById } from '../data/backgrounds';
 import {
@@ -71,6 +72,36 @@ function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - c, 3);
 }
 
+function pickRecorderOptions(): { mimeType?: string; ext: 'webm' | 'mp4'; fallbackType: string } {
+  if (typeof MediaRecorder === 'undefined') {
+    return { ext: 'webm', fallbackType: 'video/webm' };
+  }
+  const candidates: Array<{ mimeType: string; ext: 'webm' | 'mp4'; fallbackType: string }> = [
+    { mimeType: 'video/webm;codecs=vp9', ext: 'webm', fallbackType: 'video/webm' },
+    { mimeType: 'video/webm;codecs=vp8', ext: 'webm', fallbackType: 'video/webm' },
+    { mimeType: 'video/webm', ext: 'webm', fallbackType: 'video/webm' },
+    { mimeType: 'video/mp4;codecs=avc1.42E01E', ext: 'mp4', fallbackType: 'video/mp4' },
+    { mimeType: 'video/mp4', ext: 'mp4', fallbackType: 'video/mp4' },
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(candidate.mimeType)) {
+        return candidate;
+      }
+    } catch {
+      // ignore unsupported query
+    }
+  }
+  return { ext: 'webm', fallbackType: 'video/webm' };
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 interface VideoStudioPageProps {
   onNotify: (msg: string, kind?: 'success' | 'error') => void;
 }
@@ -88,6 +119,11 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
   const [elapsed, setElapsed] = useState(0);
   const [recording, setRecording] = useState(false);
   const [recordPct, setRecordPct] = useState(0);
+  const [exportedVideo, setExportedVideo] = useState<{
+    url: string;
+    filename: string;
+    sizeLabel: string;
+  } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const playerSectionRef = useRef<HTMLDivElement>(null);
@@ -95,6 +131,43 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
   const particlesRef = useRef<Particle[]>(createParticles(36));
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioTimerRef = useRef<number | null>(null);
+
+  const elapsedRef = useRef(0);
+  const playingRef = useRef(playing);
+  const recordingRef = useRef(recording);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordTimerRef = useRef<number | null>(null);
+  const lastUiSyncRef = useRef(0);
+
+  useEffect(() => {
+    playingRef.current = playing;
+  }, [playing]);
+
+  useEffect(() => {
+    recordingRef.current = recording;
+  }, [recording]);
+
+  useEffect(() => {
+    return () => {
+      if (recordTimerRef.current) window.clearTimeout(recordTimerRef.current);
+      if (recorderRef.current && recorderRef.current.state === 'recording') {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const url = exportedVideo?.url;
+    return () => {
+      if (url) {
+        URL.revokeObjectURL(url);
+      }
+    };
+  }, [exportedVideo?.url]);
 
   const totalDuration = scenes.length * SCENE_DURATION;
 
@@ -111,6 +184,26 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
     });
   }, [selectedCategory, searchQuery]);
 
+  const loadImage = useCallback((src: string): Promise<HTMLImageElement | null> => {
+    const cached = imagesRef.current[src];
+    if (cached && cached.complete && cached.naturalWidth > 0) {
+      return Promise.resolve(cached);
+    }
+    return new Promise((resolve) => {
+      const img = new Image();
+      const isExternal = /^https?:\/\//i.test(src) && !src.startsWith(window.location.origin);
+      if (isExternal) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onload = () => {
+        imagesRef.current[src] = img;
+        resolve(img);
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }, []);
+
   // Preload active scene images
   useEffect(() => {
     const uniqueSrcs = new Set<string>();
@@ -119,15 +212,9 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
       if (bg.src) uniqueSrcs.add(bg.src);
     });
     uniqueSrcs.forEach((src) => {
-      if (imagesRef.current[src]) return;
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        imagesRef.current[src] = img;
-      };
-      img.src = src;
+      void loadImage(src);
     });
-  }, [scenes]);
+  }, [scenes, loadImage]);
 
   const stopAudio = useCallback(() => {
     if (audioTimerRef.current) {
@@ -391,7 +478,7 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
     []
   );
 
-  // Main animation loop
+  // Main animation loop (refs prevent React re-renders from dropping frames during recording)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -400,21 +487,20 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
 
     let rafId = 0;
     let lastTime = performance.now();
-    let localElapsed = elapsed;
 
     const frame = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      if (playing || recording) {
-        localElapsed += dt;
-        if (!recording && localElapsed >= totalDuration) {
-          localElapsed = 0;
+      const isRec = recordingRef.current;
+      if (playingRef.current || isRec) {
+        elapsedRef.current += dt;
+        if (!isRec && elapsedRef.current >= totalDuration) {
+          elapsedRef.current = 0;
         }
-        setElapsed(localElapsed);
       }
 
-      const clamped = Math.min(localElapsed, totalDuration - 0.001);
+      const clamped = Math.max(0, Math.min(elapsedRef.current, totalDuration - 0.001));
       const sceneIdx = Math.floor(clamped / SCENE_DURATION);
       const localT = clamped - sceneIdx * SCENE_DURATION;
       const currentScene = scenes[sceneIdx] || scenes[0];
@@ -430,8 +516,25 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
 
       drawParticles(ctx, currentScene.particle, dt);
 
-      if (recording) {
-        setRecordPct(Math.min(100, Math.round((localElapsed / totalDuration) * 100)));
+      if (now - lastUiSyncRef.current > 100) {
+        lastUiSyncRef.current = now;
+        setElapsed(elapsedRef.current);
+        if (isRec) {
+          setRecordPct(Math.min(100, Math.round((elapsedRef.current / totalDuration) * 100)));
+        }
+      }
+
+      if (isRec && elapsedRef.current >= totalDuration) {
+        const rec = recorderRef.current;
+        if (rec && rec.state === 'recording') {
+          setRecordPct(100);
+          try {
+            rec.requestData();
+          } catch {
+            // ignore
+          }
+          rec.stop();
+        }
       }
 
       rafId = requestAnimationFrame(frame);
@@ -439,13 +542,21 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [playing, recording, scenes, totalDuration, drawSceneLayer, drawParticles]);
+  }, [scenes, totalDuration, drawSceneLayer, drawParticles]);
+
+  const seekTo = (t: number) => {
+    const next = Math.max(0, Math.min(t, totalDuration));
+    elapsedRef.current = next;
+    setElapsed(next);
+  };
 
   const handleSelectPreset = (preset: VideoPreset, shouldScroll = false) => {
+    if (recordingRef.current) return;
     setPresetId(preset.id);
     setScenes(preset.scenes.map((s) => ({ ...s })));
     setSelectedSceneIdx(0);
-    setElapsed(0);
+    setExportedVideo(null);
+    seekTo(0);
     setPlaying(true);
     if (shouldScroll) {
       playerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -458,54 +569,165 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
     );
   };
 
+  const triggerDownload = (url: string, filename: string) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const handleCancelRecording = () => {
+    if (recordTimerRef.current) {
+      window.clearTimeout(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    recordingRef.current = false;
+    setRecording(false);
+    setRecordPct(0);
+    const rec = recorderRef.current;
+    if (rec && rec.state === 'recording') {
+      rec.onstop = () => {
+        rec.stream.getTracks().forEach((t) => t.stop());
+      };
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    }
+    recorderRef.current = null;
+  };
+
   const handleExportVideo = async () => {
     const canvas = canvasRef.current;
-    if (!canvas || typeof MediaRecorder === 'undefined') {
-      onNotify('Video export is not supported in this browser.', 'error');
+    if (!canvas) {
+      onNotify('Video preview is not ready yet. Please try again.', 'error');
+      return;
+    }
+    if (typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
+      onNotify('Video recording is not supported in this browser. Please try Chrome, Edge, Firefox, or Safari 16+.', 'error');
       return;
     }
 
+    // Ensure every scene image is fully loaded before recording frame 0
+    const srcs = scenes
+      .map((s) => getBackgroundById(s.backgroundId).src)
+      .filter((src): src is string => Boolean(src));
+    await Promise.all(srcs.map((src) => loadImage(src)));
+
+    if (exportedVideo?.url) {
+      setExportedVideo(null);
+    }
+
+    const { mimeType, ext, fallbackType } = pickRecorderOptions();
+    let stream: MediaStream | null = null;
+
     try {
-      const stream = canvas.captureStream(30);
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-        ? 'video/webm;codecs=vp9'
-        : 'video/webm';
-      const recorder = new MediaRecorder(stream, { mimeType });
+      stream = canvas.captureStream(30);
+      const options: MediaRecorderOptions = { videoBitsPerSecond: 2_500_000 };
+      if (mimeType) {
+        options.mimeType = mimeType;
+      }
+
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(stream, options);
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
+
       const chunks: BlobPart[] = [];
+      recorderRef.current = recorder;
 
       recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) chunks.push(e.data);
+        if (e.data && e.data.size > 0) {
+          chunks.push(e.data);
+        }
+      };
+
+      recorder.onerror = () => {
+        if (recordTimerRef.current) {
+          window.clearTimeout(recordTimerRef.current);
+          recordTimerRef.current = null;
+        }
+        stream?.getTracks().forEach((t) => t.stop());
+        recorderRef.current = null;
+        recordingRef.current = false;
+        setRecording(false);
+        setRecordPct(0);
+        onNotify('Video recording failed. Please try again.', 'error');
       };
 
       recorder.onstop = () => {
-        const blob = new Blob(chunks, { type: 'video/webm' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `vellum-verse-${presetId}.webm`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+        if (recordTimerRef.current) {
+          window.clearTimeout(recordTimerRef.current);
+          recordTimerRef.current = null;
+        }
+        stream?.getTracks().forEach((t) => t.stop());
+        recorderRef.current = null;
+        recordingRef.current = false;
         setRecording(false);
         setRecordPct(0);
-        onNotify('Animated invitation video downloaded!', 'success');
+
+        if (chunks.length === 0) {
+          onNotify('Recorded video was empty. Keep this tab active and try again.', 'error');
+          return;
+        }
+
+        const actualType = recorder.mimeType || fallbackType;
+        const finalExt: 'webm' | 'mp4' = actualType.includes('mp4') ? 'mp4' : ext;
+        const blob = new Blob(chunks, { type: actualType });
+        if (blob.size === 0) {
+          onNotify('Could not finalize video file. Please try again.', 'error');
+          return;
+        }
+
+        const url = URL.createObjectURL(blob);
+        const filename = `vellum-verse-${presetId}.${finalExt}`;
+        setExportedVideo({
+          url,
+          filename,
+          sizeLabel: formatFileSize(blob.size),
+        });
+        triggerDownload(url, filename);
+        onNotify('Video ready! If download did not start automatically, click Save Video below.', 'success');
       };
 
-      setElapsed(0);
+      // Reset synchronously to frame 0 before recording begins
+      seekTo(0);
+      playingRef.current = true;
       setPlaying(true);
+      recordingRef.current = true;
       setRecording(true);
       setRecordPct(0);
-      recorder.start();
 
-      window.setTimeout(() => {
+      // Scroll player into view on desktop/mobile so canvas stays actively painted
+      playerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+      // Timesliced recording flushes chunks reliably across browsers and iframes
+      recorder.start(250);
+
+      // Safety fallback timeout in case RAF is throttled in a background tab
+      recordTimerRef.current = window.setTimeout(() => {
         if (recorder.state === 'recording') {
+          try {
+            recorder.requestData();
+          } catch {
+            // ignore
+          }
           recorder.stop();
         }
-      }, totalDuration * 1000 + 250);
+      }, totalDuration * 1000 + 1800);
     } catch {
+      stream?.getTracks().forEach((t) => t.stop());
+      recorderRef.current = null;
+      recordingRef.current = false;
       setRecording(false);
-      onNotify('Could not export video. Try again in Chrome or Edge.', 'error');
+      setRecordPct(0);
+      onNotify('Could not start video recording in this browser. Try Chrome, Edge, or Firefox.', 'error');
     }
   };
 
@@ -534,19 +756,31 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={recording}
-          onClick={handleExportVideo}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-md bg-[#8A283A] px-6 py-3 text-sm font-medium text-[#FDFBF9] transition-colors hover:bg-[#701F2E] disabled:opacity-65 dark:bg-[#C95C71] dark:text-[#120B0C]"
-        >
-          {recording ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Download className="h-4 w-4" />
+        <div className="flex shrink-0 items-center gap-2">
+          {recording && (
+            <button
+              type="button"
+              onClick={handleCancelRecording}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#DCD5CC] bg-white px-4 py-3 text-sm font-medium text-[#5A534E] transition-colors hover:border-[#8A283A] dark:border-[#322D2A] dark:bg-[#191715] dark:text-[#CFC8BF]"
+            >
+              <X className="h-4 w-4" />
+              Cancel
+            </button>
           )}
-          {recording ? `Recording Film ${recordPct}%` : 'Download Video (.webm)'}
-        </button>
+          <button
+            type="button"
+            disabled={recording}
+            onClick={handleExportVideo}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-md bg-[#8A283A] px-6 py-3 text-sm font-medium text-[#FDFBF9] transition-colors hover:bg-[#701F2E] disabled:opacity-65 dark:bg-[#C95C71] dark:text-[#120B0C]"
+          >
+            {recording ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
+            {recording ? `Recording Film ${recordPct}%` : 'Download Video'}
+          </button>
+        </div>
       </div>
 
       {/* Live Split Video Player & Chapter Editor */}
@@ -572,26 +806,73 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
               height={CANVAS_H}
               className="block h-[560px] w-auto max-w-full sm:h-[620px]"
             />
+            {recording && (
+              <div className="absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-md bg-black/75 px-3 py-2 text-xs font-medium text-[#FAF5EC] backdrop-blur-sm">
+                <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#E05D6F]" />
+                <span>Recording {recordPct}% — keep this tab visible</span>
+              </div>
+            )}
           </div>
+
+          {/* Direct Save / Preview Box after export (guarantees saving even inside strict iframes or Safari) */}
+          {exportedVideo && (
+            <div className="mt-4 w-full max-w-[360px] rounded-lg border border-[#D8C7B2] bg-[#FAF6F0] p-4 shadow-sm dark:border-[#3A3128] dark:bg-[#1B1815]">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold tracking-wide text-[#8A283A] uppercase dark:text-[#DFB66A]">
+                    Video Ready ({exportedVideo.sizeLabel})
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#5C554F] dark:text-[#ABA49C]">
+                    Preview below or click Save Video if the download didn&apos;t start.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExportedVideo(null)}
+                  aria-label="Dismiss saved video"
+                  className="cursor-pointer rounded p-1 text-[#7B736B] hover:bg-[#ECE5DB] dark:text-[#9D968E] dark:hover:bg-[#2A2521]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <video
+                src={exportedVideo.url}
+                controls
+                playsInline
+                className="mt-3 max-h-[280px] w-full rounded-md bg-black"
+              />
+              <a
+                href={exportedVideo.url}
+                download={exportedVideo.filename}
+                rel="noopener"
+                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#8A283A] px-4 py-2.5 text-xs font-medium text-[#FDFBF9] transition-colors hover:bg-[#701F2E] dark:bg-[#C95C71] dark:text-[#120B0C]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Save Video ({exportedVideo.filename.endsWith('.mp4') ? 'MP4' : 'WebM'})
+              </a>
+            </div>
+          )}
 
           {/* Player Controls */}
           <div className="mt-4 flex w-full max-w-[360px] flex-col gap-3">
             <div className="flex items-center justify-center gap-2.5">
               <button
                 type="button"
+                disabled={recording}
                 onClick={() => setPlaying((p) => !p)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#171514] px-4 py-2 text-xs font-medium text-[#F7F5F2] dark:bg-[#F3EFEA] dark:text-[#12100F]"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#171514] px-4 py-2 text-xs font-medium text-[#F7F5F2] disabled:opacity-50 dark:bg-[#F3EFEA] dark:text-[#12100F]"
               >
                 {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                 {playing ? 'Pause' : 'Play'}
               </button>
               <button
                 type="button"
+                disabled={recording}
                 onClick={() => {
-                  setElapsed(0);
+                  seekTo(0);
                   setPlaying(true);
                 }}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#DCD5CC] bg-white px-3.5 py-2 text-xs font-medium text-[#171514] dark:border-[#322D2A] dark:bg-[#191715] dark:text-[#F3EFEA]"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#DCD5CC] bg-white px-3.5 py-2 text-xs font-medium text-[#171514] disabled:opacity-50 dark:border-[#322D2A] dark:bg-[#191715] dark:text-[#F3EFEA]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Replay
@@ -612,11 +893,12 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
                 <button
                   key={s.id}
                   type="button"
+                  disabled={recording}
                   onClick={() => {
-                    setElapsed(idx * SCENE_DURATION);
+                    seekTo(idx * SCENE_DURATION);
                     setSelectedSceneIdx(idx);
                   }}
-                  className={`flex-1 cursor-pointer truncate rounded py-1.5 text-[10px] font-medium transition-colors ${
+                  className={`flex-1 cursor-pointer truncate rounded py-1.5 text-[10px] font-medium transition-colors disabled:opacity-60 ${
                     currentSceneIdx === idx
                       ? 'bg-[#8A283A] text-white dark:bg-[#DFB66A] dark:text-[#120F0E]'
                       : 'bg-[#ECE7E0] text-[#5C554F] dark:bg-[#23201E] dark:text-[#A59E96]'
@@ -640,12 +922,13 @@ export function VideoStudioPage({ onNotify }: VideoStudioPageProps) {
                 <button
                   key={s.id}
                   type="button"
+                  disabled={recording}
                   onClick={() => {
                     setSelectedSceneIdx(idx);
-                    setElapsed(idx * SCENE_DURATION + 1.2);
+                    seekTo(idx * SCENE_DURATION + 1.2);
                     setPlaying(false);
                   }}
-                  className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium ${
+                  className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-60 ${
                     selectedSceneIdx === idx
                       ? 'bg-[#171514] text-white dark:bg-[#F3EFEA] dark:text-[#12100F]'
                       : 'border border-[#DCD5CC] text-[#5A534E] dark:border-[#322D2A] dark:text-[#ABA49C]'
